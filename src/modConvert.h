@@ -3,7 +3,7 @@
 
 #include <QMainWindow>
 #include <QTime>
-#include <QSound>
+#include <QtMultimedia/QSound>
 #include "modparser.h"
 
 namespace Ui {

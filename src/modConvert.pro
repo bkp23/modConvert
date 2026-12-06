@@ -4,7 +4,7 @@
 #
 #-------------------------------------------------
 
-QT       += core gui
+QT += core gui widgets multimedia
 
 TARGET = modConvert
 TEMPLATE = app
