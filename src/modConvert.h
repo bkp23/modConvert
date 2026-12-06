@@ -22,10 +22,12 @@ class modConvert : public QMainWindow
     Ui::modConvert *ui;
     void updateGraph();
     void writeWav(QByteArray arr, int repeat=0, int vol=64);
+    void playWav();
 
     //QTimer updateTimer, sampleTimer;
     QTime contTimer; // continuously-running timer
     QSound *qs;
+    QString wavPath; // temporary WAV file used for playback
     modParser *parser;
     int parserActive, sampleIndex[MAX_SAMPLES];
 

@@ -2,19 +2,21 @@
 #include "ui_modConvert.h"
 #include "modparser.h"
 #include <math.h> // cos()
+#include <QDir>
 #include <QFileDialog>
 #include <QFile>
 #include <QMessageBox>
 #include <QTimer> // Do I need this?
 
-#define FILENAME    "miniMod.tmp.wav"
+#define FILENAME    "miniMod.tmp.wav" // created in the system temp directory
 #define SAMPLERATE  8287 // used in recording .WAV and graphing waves
 #define TICKSPERSEC 50 // only used in graphing waves
 
 modConvert::modConvert(QWidget *parent) : QMainWindow(parent), ui(new Ui::modConvert)
 {
   ui->setupUi(this);
-  qs = new QSound(FILENAME);
+  qs = NULL; // created in playWav(): Qt5's QSound loads its file when constructed
+  wavPath = QDir::temp().filePath(FILENAME);
   //sampleTimer.setSingleShot(false);
   //sampleTimer.start(500); // update twice a second
   //connect(&sampleTimer,      SIGNAL(timeout()), this, SLOT(sampleRate())    );
@@ -48,7 +50,7 @@ modConvert::modConvert(QWidget *parent) : QMainWindow(parent), ui(new Ui::modCon
 
 modConvert::~modConvert()
 {
-  QFile qf(FILENAME);
+  QFile qf(wavPath);
   if (qf.exists())
     qf.remove();
   delete qs;
@@ -311,7 +313,6 @@ void modConvert::offsetChange(int idx)
 
 void modConvert::playOrig()
 {
-  QFile qf(FILENAME);
   int a, x = sampleIndex[ui->sampleSelect->currentIndex()];
   QByteArray arr; // keep the quieter sample here
 
@@ -327,9 +328,7 @@ void modConvert::playOrig()
     writeWav(arr, 1, parser->samples[x].volume);
   else
     writeWav(arr, 0, parser->samples[x].volume);
-  qs->setLoops(1);
-  qs->stop();
-  qs->play();
+  playWav();
 //  if (qf.exists())
 //    qf.remove();
 }
@@ -340,7 +339,6 @@ void modConvert::playSynth()
 {
   const float LENGTH = (1.2)*SAMPLERATE;
   const int SCALE = 64;
-  QFile qf(FILENAME);
   QByteArray arr;
   int a,x = parser->samples[sampleIndex[ui->sampleSelect->currentIndex()]].whichType;
   float len = 64;
@@ -394,9 +392,7 @@ void modConvert::playSynth()
       pos -= period;
   }
   writeWav(arr, 0);
-  qs->setLoops(1);
-  qs->stop();
-  qs->play();
+  playWav();
 //  if (qf.exists())
 //    qf.remove();
 }
@@ -404,19 +400,32 @@ void modConvert::playSynth()
 
 void modConvert::playSong()
 {
-  QFile qf(FILENAME);
 
   parser->convertData();
   parser->makeWave();
   writeWav(parser->wave,0);
-  qs->play();
+  playWav();
 //  if (qf.exists())
 //    qf.remove();
 }
 
 void modConvert::stopSong()
 {
-  qs->stop();
+  if (qs)
+    qs->stop();
+}
+
+
+// Qt5's QSound reads its file when it is constructed (Qt4 read it on play), so a
+// new QSound has to be made each time the WAV file has been rewritten.
+void modConvert::playWav()
+{
+  if (!QFile::exists(wavPath))
+    return; // writeWav() failed and already told the user
+  delete qs;
+  qs = new QSound(wavPath);
+  qs->setLoops(1);
+  qs->play();
 }
 
 
@@ -427,12 +436,16 @@ void modConvert::writeWav(QByteArray arr, int repeat, int vol)
   unsigned int totalsize;
   FILE *fp;
 
+  // QSound (Qt5) caches the file it loaded, and the file may be locked while it is open
+  delete qs;
+  qs = NULL;
+  QFile::remove(wavPath); // so a failed write can never replay an old sound
   if (arr.size() == 0)
     return; // nothing to write (and nothing to repeat)
-  fp = fopen(FILENAME,"wb");
+  fp = fopen(QFile::encodeName(wavPath).constData(),"wb");
   if (fp == NULL)
   {
-    QMessageBox::critical(this, "Error", "Could not write temporary sound file " FILENAME);
+    QMessageBox::critical(this, "Error", "Could not write temporary sound file " + wavPath);
     return;
   }
   fprintf(fp,"RIFF"); // Chunk ID
