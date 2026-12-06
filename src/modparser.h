@@ -58,7 +58,7 @@ class modParser
 
     void convertData();
     void makeWave();
-    void saveMini(const char *filename);
+    bool saveMini(const char *filename); // false on I/O error
 
   private:
     void computeData(); // computes newTypes[] and rptData

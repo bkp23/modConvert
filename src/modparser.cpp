@@ -1,16 +1,22 @@
 #include "modparser.h"
 #include <QFile>
+#include <string.h>
 
 modParser::modParser(QByteArray data)
 {
   unsigned int a, b, c, idx=0;
 
+  memset(newTypes, 0, sizeof(newTypes)); // entry 0 (and unused types) must be well-defined
+  maxtype = 0;
+
   for (a=0;a<20; a++) // Title comes first
     title[a] = data[idx++];
+  title[19] = '\0'; // guarantee termination
   for (a=1; a<MAX_SAMPLES; a++) // Then the sample data
   {
     for (b=0; b<22; b++)
       samples[a].name[b]=data[idx++];
+    samples[a].name[21] = '\0'; // guarantee termination
     samples[a].length = ((unsigned char)data[idx++]<<8);
      samples[a].length |= (unsigned char)data[idx++];
      samples[a].length *= 2;
@@ -27,12 +33,16 @@ modParser::modParser(QByteArray data)
     if (samples[a].repeatLen <= 2)
       samples[a].repeatLen = 0;
   }
-  numPatterns = data[idx++];
+  numPatterns = (unsigned char)data[idx++];
+  if (numPatterns > 128)
+    numPatterns = 128; // MOD song length is 1..128
   idx++; // ignore "restart byte"
   maxPattern = 0;
   for (a=0; a<128; a++)
   {
-    patternOrder[a] = data[idx++];
+    patternOrder[a] = (unsigned char)data[idx++];
+    if (patternOrder[a] > 127)
+      patternOrder[a] = 127; // at most 128 patterns exist
     if (patternOrder[a] > maxPattern && a<numPatterns)
       maxPattern = patternOrder[a];
   }
@@ -148,17 +158,19 @@ quint8 modParser::findNote(unsigned int period) //returns 0, 1..72
      214, 202, 190, 180, 170, 160, 151, 143, 135, 127, 120, 113, // C3-B3
      107, 101,  95,  90,  85,  80,  76,  71,  67,  64,  60,  57, // C4-B4
      53,  50,  47,  45,  42,  40,  38,  35,  33,  32,  30,  28}; // C5-B5
+  const int NUMPRDS = sizeof(PRDS)/sizeof(PRDS[0]); // 72
   int a;
-  if (period <20)
+  if (period < 20)
     return 0; // no note
-  for(a=0;PRDS[a]>period && a<60;a++);
+  for (a=0; a<NUMPRDS && PRDS[a]>period; a++);
   if (a==0)
-    return 0+1;
-  if (a==60)
-    return 59+1;
-  if (period-PRDS[a-1] < period-PRDS[a])
-    return a-1+1;
-  return a+1;
+    return 1;
+  if (a==NUMPRDS)
+    return NUMPRDS;
+  // PRDS[a-1] > period >= PRDS[a]; pick whichever is closer (signed math!)
+  if ((int)PRDS[a-1]-(int)period < (int)period-(int)PRDS[a])
+    return a;   // note index a-1, plus 1
+  return a+1;   // note index a, plus 1
 }
 
 
@@ -289,7 +301,7 @@ void modParser::convertData() // populate mininotes, minieffects
             p1 = 0;
             p2 = 0;
           }
-          if (p1==0 && p2==0)
+          else if (p1==0 && p2==0) // speed 0 is invalid; use 1
             p2 = 1;
           break;
         default: // unsupport effect
@@ -343,14 +355,14 @@ void modParser::convertData() // populate mininotes, minieffects
     } // end effect conversion
   } // end for(ch) (step two)
   maxtype >>= 8;
-  newsize = maxtype*4; // each type (instrument) uses 4 bytes
+  newsize = (maxtype+1)*4; // each type (instrument) uses 4 bytes; entry 0 is a placeholder
   for (a=0; a<4; a++)
     newsize += minieffects[a].size() + mininotes[a].size();
 } // end convertData()
 
 
 
-void modParser::saveMini(const char *filename)
+bool modParser::saveMini(const char *filename)
 {
   char name[20];
   int a,ch,pos=0;
@@ -362,6 +374,8 @@ void modParser::saveMini(const char *filename)
   name[pos] = '\0';
 
   fp = fopen(filename,"wb");
+  if (fp == NULL)
+    return false;
   fprintf(fp,"/*********************************************************/\n");
   fprintf(fp,"/**  MiniMod song file                                  **/\n");
   fprintf(fp,"/**                                                     **/\n");
@@ -397,8 +411,8 @@ void modParser::saveMini(const char *filename)
   fprintf(fp,"const rom MidiModStats %sStats = { {%d, %d, %d, %d}, {%d, %d, %d, %d} };\n\n",name,
           mininotes[0].size(),  mininotes[1].size(),  mininotes[2].size(),  mininotes[3].size(),
           minieffects[0].size(),minieffects[1].size(),minieffects[2].size(),minieffects[3].size());
-  fprintf(fp,"const rom TypeStruct %sTypes[%d] = {",name,maxtype);
-  for(a=0; (unsigned int)a<maxtype; a++)
+  fprintf(fp,"const rom TypeStruct %sTypes[%d] = {",name,maxtype+1);
+  for(a=0; (unsigned int)a<=maxtype; a++) // entry 0 is a placeholder; types are numbered 1..maxtype
     fprintf(fp,"\n    { %d, %-4d, %-2d, %-3d},",
             newTypes[a].waveType,
             newTypes[a].semitoneOffset,
@@ -450,7 +464,7 @@ void modParser::saveMini(const char *filename)
   fprintf(fp,"  &%sStats };\n\n",name);
   fprintf(fp,"#endif\n");
 
-  fclose(fp);
+  return (fclose(fp) == 0);
 }
 
 

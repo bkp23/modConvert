@@ -138,7 +138,10 @@ void modConvert::saveFile()
 
   parser->convertData();
   fileName = QFileDialog::getSaveFileName(this, "Save File", "", "C header file (*.h);;All Files (*.*)");
-  parser->saveMini(fileName.toStdString().c_str());
+  if (fileName.isEmpty())
+    return; // user cancelled
+  if (!parser->saveMini(QFile::encodeName(fileName).constData()))
+    QMessageBox::critical(this, "Error", "Could not write file");
 }
 
 void modConvert::openFile()
@@ -146,7 +149,8 @@ void modConvert::openFile()
   QString fileName;
 
   fileName = QFileDialog::getOpenFileName(this, "Open File", "", "Amiga MOD Files (*.mod);;All Files (*.*)");
-  if (fileName != "")
+  if (fileName.isEmpty())
+    return; // user cancelled
   {
     // parse file
     QFile file(fileName);
@@ -157,6 +161,13 @@ void modConvert::openFile()
     }
     QByteArray data = file.readAll();
     file.close();
+    // 1084 bytes of header (title, 31 samples, order table, signature)
+    if (data.size() < 1084 || (data.mid(1080,4) != "M.K." && data.mid(1080,4) != "M!K!" &&
+                               data.mid(1080,4) != "FLT4" && data.mid(1080,4) != "4CHN"))
+    {
+      QMessageBox::critical(this, "Error", "This does not look like a 4-channel Amiga MOD file");
+      return;
+    }
     if (parserActive)
     {
       parserActive = 0;
@@ -416,7 +427,14 @@ void modConvert::writeWav(QByteArray arr, int repeat, int vol)
   unsigned int totalsize;
   FILE *fp;
 
+  if (arr.size() == 0)
+    return; // nothing to write (and nothing to repeat)
   fp = fopen(FILENAME,"wb");
+  if (fp == NULL)
+  {
+    QMessageBox::critical(this, "Error", "Could not write temporary sound file " FILENAME);
+    return;
+  }
   fprintf(fp,"RIFF"); // Chunk ID
   if (repeat)
     totalsize = SECONDS*SAMPLERATE;
